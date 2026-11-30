@@ -59,6 +59,12 @@ jobs:
         run: pnpm test:ci
 
       - name: Build applications and packages
+        # CI validates build artifacts; deployment URLs are configured in Vercel.
+        env:
+          VITE_API_URL: http://localhost:4000
+          VITE_GRAPHQL_URL: http://localhost:4000/graphql
+          VITE_WS_URL: ws://localhost:4000/graphql
+          VITE_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
         run: pnpm build
 
   e2e:

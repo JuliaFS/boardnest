@@ -52,6 +52,11 @@ The `Quality` job performs these steps in order:
    coverage gates;
 9. builds all applications and packages.
 
+The build step supplies loopback API/GraphQL/WebSocket URLs and Cloudflare's
+public Turnstile test site key. These non-secret values allow frontend and CSP
+generation on clean runners without a `.env` file. Production deployment values
+remain configured separately in Vercel; CSP validation remains strict.
+
 The job fails immediately if formatting, linting, TypeScript, a test, a coverage
 threshold, dependency installation, or a build fails.
 
