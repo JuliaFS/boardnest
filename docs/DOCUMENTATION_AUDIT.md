@@ -70,9 +70,10 @@ These are documented limits, not fixes included in this change:
 - `/health` checks HTTP liveness, not continuous Supabase, Redis, SMTP, or Expo
   readiness. Existing delivery-health metrics are not channel-specific and
   have no dedicated `sent`-awaiting-push-receipt counter.
-- General auth/GraphQL rate limiting, weighted query-cost analysis, and an
-  application CSP are not implemented. Guest-admission limits already exist;
-  Turnstile's iframe policy is not an application CSP.
+- General auth/GraphQL rate limiting and weighted query-cost analysis are not
+  implemented. Guest-admission limits already exist. Application CSP is now
+  generated for Vercel and Docker/Nginx from the frontend API/WS configuration;
+  Turnstile's iframe policy remains separate.
 
 ## Verification boundary
 

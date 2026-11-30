@@ -41,8 +41,12 @@ See [Authentication](AUTHENTICATION.md) for the complete flow.
 Cookie authentication requires explicit cross-site request controls:
 
 - CORS allows credentials only from the single configured `CORS_ORIGIN`;
-- authentication mutations reject an explicitly supplied `Origin` when it does
-  not match; absent Origin headers remain supported for non-browser clients;
+- POST routes require an exact trusted `Origin`, or a trusted `Referer` origin
+  when `Origin` is absent; missing, malformed, foreign and opaque origins fail
+  with 403 before any session or data changes;
+- GraphQL and account-deletion POST routes also support source-less mobile
+  Bearer requests. Invalid Bearer tokens never fall back to cookie authentication.
+  A Bearer header cannot bypass origin checks on cookie-only auth routes;
 - Apollo CSRF prevention protects GraphQL HTTP requests;
 - WebSocket connection setup independently checks the exact browser origin;
 - `SameSite` cookies provide an additional browser-level boundary but are not
@@ -112,11 +116,27 @@ harmless: injected code could still issue same-origin actions as the user.
 Avoid `dangerouslySetInnerHTML`, validate future rich-text formats, and keep
 third-party dependencies current.
 
-The production frontend serves hashed static assets and already loads the
-third-party Cloudflare Turnstile widget. No application CSP header is configured
-in `apps/web/vercel.json` or the local Nginx file. An explicit CSP compatible
-with Turnstile and the API/WS endpoints remains hardening work; a Cloudflare
-iframe's own CSP is separate from the application's policy.
+The production frontend enforces a `Content-Security-Policy` response header.
+`apps/web/vercel.ts` and the Docker build use the same policy generator in
+`apps/web/src/lib/content-security-policy.ts`. Connections allow only the
+configured `VITE_API_URL`, `VITE_GRAPHQL_URL`, `VITE_WS_URL` origins and Turnstile.
+Builds reject missing URLs, credentials in URLs and insecure non-loopback URLs.
+
+Scripts allow only same-origin assets and `https://challenges.cloudflare.com`;
+inline scripts, event handlers and eval are blocked. Turnstile frames are
+allowed, while plugins, base URL changes and framing Boardnest are blocked.
+Inline CSS remains allowed for React and drag-and-drop positioning. HTTPS
+avatar images and data images remain supported. Vite's development server does
+not enforce this production policy because HMR uses development scripts.
+`vite preview` enforces it for local production checks.
+
+Nginx includes the generated `security-headers.conf` in each content location
+because location-level `add_header` directives override inherited headers.
+Changing API/WS origins requires rebuilding/redeploying the frontend. Mobile
+CAPTCHA HTML escapes the configured key in its quoted HTML attribute.
+
+An invalid email confirmation callback redirects to the error page without
+clearing a previously authenticated session.
 
 ## Secrets and configuration
 
@@ -170,8 +190,6 @@ internet-facing service with untrusted traffic should additionally add:
   (Redis guest-admission limits already exist);
 - weighted GraphQL query-cost analysis in addition to depth limits;
 - automated dependency and secret scanning;
-- Content Security Policy and other explicit browser security headers at the
-  Vercel edge;
 - durable audit/outbox handling for security-relevant events;
 - automated expiration cleanup for invitations and session/device management;
 - monitoring, alerting, backup restore exercises, and a documented incident

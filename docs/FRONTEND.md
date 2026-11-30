@@ -177,5 +177,5 @@ pnpm test:e2e
 ```
 
 Production output is written to `apps/web/dist`. Vercel uses
-`apps/web/vercel.json` for the pnpm install command, Vite build, output folder,
+`apps/web/vercel.ts` for the pnpm install command, Vite build, output folder,
 and React Router SPA rewrite.
