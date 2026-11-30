@@ -196,9 +196,17 @@ Enter the real URL text: copying a dashboard's masked `••••` display emb
 those characters into the JavaScript bundle and stops frontend initialization.
 
 `apps/web/vercel.ts` explicitly uses
-`pnpm install --frozen-lockfile`. This prevents Vercel's local builder from
-falling back to npm, which cannot resolve the pnpm workspace `catalog:`
-protocol.
+`pnpm install --frozen-lockfile`. Vercel also installs dependencies before
+compiling `vercel.ts`, when that command is not yet available. After `vercel
+pull`, the workflow runs `node scripts/configure-vercel-install.mjs` to set the
+same install command in the ignored local `apps/web/.vercel/project.json`.
+This prevents the initial install from falling back to npm, which cannot
+resolve pnpm's `workspace:` and `catalog:` protocols. The script preserves
+project IDs and all other pulled settings; it does not update the remote
+Vercel project or print its configuration.
+
+When building manually with Vercel CLI, run this script from the repository
+root after each `vercel pull` and before `vercel build`.
 
 The GitHub workflow deploys Vercel with its CLI. Avoid a second automatic
 production deployment from a provider Git integration, or disable that path,
