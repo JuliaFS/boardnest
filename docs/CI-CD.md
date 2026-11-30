@@ -125,7 +125,9 @@ Use this ownership:
 
 When enabled, the workflow checks out the verified revision, installs the
 frozen lockfile, deploys the API with a pinned Railway CLI, and builds and
-deploys the frontend with a pinned Vercel CLI. It then verifies the public web,
+deploys the frontend with a pinned Vercel CLI. After pulling Vercel settings,
+it explicitly configures pnpm in the local project settings for the dependency
+install that runs before `vercel.ts` compilation. It then verifies the public web,
 API health, and GraphQL/CORS endpoints with `pnpm smoke:production`.
 
 The application runtime values belong in Railway and Vercel, not in GitHub.

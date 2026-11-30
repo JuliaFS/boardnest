@@ -87,6 +87,9 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: pnpm dlx --allow-build esbuild vercel@58.4.4 pull --yes --environment=production --token "$VERCEL_TOKEN" --cwd apps/web
 
+      - name: Configure Vercel pre-compilation install
+        run: node scripts/configure-vercel-install.mjs
+
       - name: Build Vercel production deployment
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
