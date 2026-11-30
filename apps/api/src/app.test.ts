@@ -258,6 +258,75 @@ describe('API server', () => {
     expect(authService.login).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['no source headers', {}, 403],
+    ['foreign Referer', { referer: 'https://attacker.example/' }, 403],
+    ['lookalike Referer', { referer: `${origin}.attacker.example/` }, 403],
+    ['malformed Referer', { referer: 'invalid-url' }, 403],
+    ['opaque Origin', { origin: 'null', referer: `${origin}/login` }, 403],
+    [
+      'foreign Origin with trusted Referer',
+      { origin: 'https://attacker.example', referer: `${origin}/login` },
+      403,
+    ],
+    ['trusted Origin', { origin }, 204],
+    ['trusted Referer without Origin', { referer: `${origin}/settings` }, 204],
+  ] as const)(
+    'checks cookie logout source: %s',
+    async (_name, headers, status) => {
+      const { authService, server } = await startServer();
+      const response = await fetch(await getUrl(server, '/auth/logout'), {
+        method: 'POST',
+        headers: {
+          ...headers,
+          cookie: 'boardnest-access=access; boardnest-refresh=refresh',
+        },
+      });
+      expect(response.status).toBe(status);
+      if (status === 403) {
+        expect(authService.signOut).not.toHaveBeenCalled();
+        expect(response.headers.getSetCookie()).toHaveLength(0);
+      } else {
+        expect(authService.signOut).toHaveBeenCalledWith('access', 'refresh');
+      }
+    },
+  );
+
+  it.each([
+    '/auth/login',
+    '/auth/register',
+    '/auth/guest',
+    '/auth/logout',
+    '/auth/account-deletion',
+    '/graphql',
+  ])('rejects source-less cookie POST to %s', async (path) => {
+    const { authService, server } = await startServer();
+    const response = await fetch(await getUrl(server, path), {
+      method: 'POST',
+      headers: { cookie: 'boardnest-access=access; boardnest-refresh=refresh' },
+    });
+    expect(response.status).toBe(403);
+    expect(response.headers.getSetCookie()).toHaveLength(0);
+    expect(authService.verify).not.toHaveBeenCalled();
+    expect(authService.login).not.toHaveBeenCalled();
+    expect(authService.register).not.toHaveBeenCalled();
+    expect(authService.anonymous).not.toHaveBeenCalled();
+    expect(authService.signOut).not.toHaveBeenCalled();
+  });
+
+  it('does not let a Bearer header bypass cookie logout protection', async () => {
+    const { authService, server } = await startServer();
+    const response = await fetch(await getUrl(server, '/auth/logout'), {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer mobile-token',
+        cookie: 'boardnest-access=access; boardnest-refresh=refresh',
+      },
+    });
+    expect(response.status).toBe(403);
+    expect(authService.signOut).not.toHaveBeenCalled();
+  });
+
   it('authenticates a session from the HttpOnly access cookie', async () => {
     const { authService, server } = await startServer();
     const response = await fetch(await getUrl(server, '/auth/session'), {
@@ -359,6 +428,29 @@ describe('API server', () => {
       expect.objectContaining({ code: 'one-time-code' }),
     );
     expect(response.headers.getSetCookie()).toHaveLength(2);
+  });
+
+  it('preserves an existing session when a cross-site callback code is invalid', async () => {
+    const authService = createAuthService();
+    vi.mocked(authService.completeConfirmation).mockRejectedValue(
+      new Error('Invalid PKCE code'),
+    );
+    const { server } = await startServer(authService);
+    const response = await fetch(
+      await getUrl(server, '/auth/callback?code=invalid'),
+      {
+        redirect: 'manual',
+        headers: {
+          cookie: 'boardnest-access=existing; boardnest-refresh=existing',
+          'sec-fetch-site': 'cross-site',
+        },
+      },
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get('location')).toBe(
+      `${origin}/login?confirmation=failed`,
+    );
+    expect(response.headers.getSetCookie()).toHaveLength(0);
   });
 
   it('restores a safe invitation path after email confirmation', async () => {
@@ -465,6 +557,58 @@ describe('API server', () => {
         .getSetCookie()
         .every((cookie) => cookie.includes('Max-Age=0')),
     ).toBe(true);
+  });
+
+  it('allows mobile account deletion with a Bearer token and no Origin', async () => {
+    const accountDeletionService = createAccountDeletionService();
+    const { authService, server } = await startServer(
+      createAuthService(),
+      {} as BoardnestDataService,
+      undefined,
+      accountDeletionService,
+    );
+    const response = await fetch(
+      await getUrl(server, '/auth/account-deletion'),
+      {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer mobile-token',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          confirmation: 'DELETE',
+          deleteWorkspaceIds: [],
+          transfers: {},
+        }),
+      },
+    );
+    expect(response.status).toBe(204);
+    expect(authService.verify).toHaveBeenCalledWith('mobile-token');
+    expect(accountDeletionService.deleteAccount).toHaveBeenCalledWith(user.id, {
+      deleteWorkspaceIds: [],
+      transfers: {},
+    });
+  });
+
+  it('never falls back to cookies when a source-less Bearer request is invalid', async () => {
+    const authService = createAuthService();
+    vi.mocked(authService.verify).mockRejectedValue(new Error('Invalid token'));
+    const { server } = await startServer(authService);
+    const response = await fetch(await getUrl(server, '/graphql'), {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer invalid-token',
+        cookie: 'boardnest-access=valid; boardnest-refresh=valid',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ query: '{ workspaces { nodes { id } } }' }),
+    });
+    const body = (await response.json()) as {
+      errors: { extensions: { code: string } }[];
+    };
+    expect(body.errors[0]?.extensions.code).toBe('UNAUTHENTICATED');
+    expect(authService.verify).toHaveBeenCalledExactlyOnceWith('invalid-token');
+    expect(authService.refresh).not.toHaveBeenCalled();
   });
 
   it('exposes the authenticated user through GraphQL without exposing tokens', async () => {

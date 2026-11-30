@@ -225,7 +225,7 @@ export async function createServer(
       );
       response.redirect(303, `${options.corsOrigin}${returnTo}`);
     } catch {
-      clearSessionCookies(response, options.secureCookies, cookieSameSite);
+      // An invalid confirmation link must not destroy an existing session.
       response.redirect(303, `${options.corsOrigin}/login?confirmation=failed`);
     }
   });
@@ -397,7 +397,7 @@ export async function createServer(
 
   app.post(
     '/auth/account-deletion',
-    trustedOrigin(options.corsOrigin),
+    trustedOrigin(options.corsOrigin, true),
     async (request, response) => {
       if (!options.accountDeletionService) {
         response
@@ -452,7 +452,7 @@ export async function createServer(
 
   app.use(
     '/graphql',
-    trustedOrigin(options.corsOrigin),
+    trustedOrigin(options.corsOrigin, true),
     express.json({ limit: '100kb' }),
     expressMiddleware(apollo, {
       context: async ({ req, res }): Promise<GraphQLContext> => {
@@ -499,13 +499,29 @@ export async function createServer(
   });
 }
 
-function trustedOrigin(expectedOrigin: string) {
+function trustedOrigin(expectedOrigin: string, allowBearer = false) {
   return (request: Request, response: Response, next: NextFunction): void => {
-    if (
-      request.method === 'POST' &&
-      request.headers.origin !== undefined &&
-      request.headers.origin !== expectedOrigin
-    ) {
+    if (request.method !== 'POST') {
+      next();
+      return;
+    }
+
+    const origin = request.headers.origin;
+    // Explicit Origin always takes precedence, including the opaque "null" origin.
+    let trusted = origin === expectedOrigin;
+    if (origin === undefined) {
+      // These routes authenticate Bearer tokens before considering cookies.
+      trusted = allowBearer && readBearerAccessToken(request) !== null;
+      if (!trusted && request.headers.referer) {
+        try {
+          trusted = new URL(request.headers.referer).origin === expectedOrigin;
+        } catch {
+          trusted = false;
+        }
+      }
+    }
+
+    if (!trusted) {
       response.status(403).json({ error: 'Untrusted request origin' });
       return;
     }

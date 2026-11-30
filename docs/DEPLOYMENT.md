@@ -11,7 +11,7 @@ Browser
 ```
 
 Railway runs the final `api-runtime` stage in the root `Dockerfile`. Vercel
-builds `apps/web` and uses `apps/web/vercel.json` to route React Router URLs to
+builds `apps/web` and uses `apps/web/vercel.ts` to route React Router URLs to
 `index.html`. Supabase remains the source of truth; Redis carries ephemeral
 real-time events and temporary guest-admission counters.
 
@@ -195,7 +195,7 @@ keys, Redis credentials, deployment tokens, or database passwords in them.
 Enter the real URL text: copying a dashboard's masked `••••` display embeds
 those characters into the JavaScript bundle and stops frontend initialization.
 
-`apps/web/vercel.json` explicitly uses
+`apps/web/vercel.ts` explicitly uses
 `pnpm install --frozen-lockfile`. This prevents Vercel's local builder from
 falling back to npm, which cannot resolve the pnpm workspace `catalog:`
 protocol.
@@ -300,7 +300,7 @@ TLS.
 
 ### Vercel reports `Unsupported URL Type "catalog:"`
 
-Confirm the checked-in `apps/web/vercel.json` still contains the explicit pnpm
+Confirm the checked-in `apps/web/vercel.ts` still contains the explicit pnpm
 install command. The error means the build incorrectly attempted `npm install`.
 
 ## 10. Failure and rollback
@@ -316,3 +316,22 @@ install command. The error means the build incorrectly attempted `npm install`.
 
 Provider rollback does not roll back Supabase data. Record the failed revision,
 the restored revision, and any required data repair before re-enabling delivery.
+
+## Verify browser security headers
+
+Vercel reads `apps/web/vercel.ts`, which generates the CSP from the deployment's
+`VITE_API_URL`, `VITE_GRAPHQL_URL` and `VITE_WS_URL`. Keep all three configured
+for both Preview and Production. Remote endpoints require HTTPS/WSS; only
+loopback HTTP/WS URLs are allowed for local builds. No separate CSP environment
+variable is needed. Rebuild after changing an endpoint.
+
+The Docker web build emits `dist/security-headers.conf`, which the web runtime
+copies into `/etc/nginx/security-headers.conf`. Both Nginx content locations
+include it. `pnpm --filter @boardnest/web preview` also serves the production
+policy locally; the development server intentionally does not.
+
+After deployment, inspect the main HTML response (including a deep route such
+as `/projects`) for `Content-Security-Policy` and `X-Content-Type-Options: nosniff`.
+Check the browser console while exercising Turnstile login/registration/guest,
+logout, task updates and realtime subscriptions. No required resource should
+be blocked. Mobile CAPTCHA rendering still needs a device/emulator check.

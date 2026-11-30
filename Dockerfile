@@ -28,6 +28,7 @@ RUN pnpm --filter @boardnest/web build
 FROM nginx:1.28-alpine AS web-runtime
 COPY docker/nginx.conf /etc/nginx/nginx.conf
 COPY --from=web-build /workspace/apps/web/dist /usr/share/nginx/html
+COPY --from=web-build /workspace/apps/web/dist/security-headers.conf /etc/nginx/security-headers.conf
 USER nginx
 EXPOSE 8080
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=5 \
